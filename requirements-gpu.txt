@@ -1,0 +1,73 @@
+# =============================================================================
+# InferenceRouter2 — GPU 环境统一依赖（Router + CosyVoice 官方 GPU 栈）
+# =============================================================================
+# Python: 3.10–3.12（推荐 3.12）。Linux + NVIDIA CUDA 12.1 与 CosyVoice 官方 requirements 对齐。
+# Windows: 多数包可用；TensorRT / deepspeed 仅 linux 标记；CUDA 请安装本机匹配的 PyTorch。
+#
+#   uv venv --python 3.12 .venv
+#   source .venv/bin/activate
+#   uv pip install -r requirements-gpu.txt
+#   （CosyVoice 官方仓库无 pip install -e；设 COSYVOICE_REPO=clone 根即可。）
+#
+# 若 onnxruntime-gpu 解析失败，可尝试:
+#   UV_EXTRA_INDEX_URL=https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
+# 或使用: uv pip install ... --index-strategy unsafe-best-match（仅当信任所列索引时）
+#
+# 可选 vLLM（大显存、与 Router Inference.Backend=vllm 等）:
+#   uv pip install "vllm>=0.11.0" "transformers==4.57.1" "numpy==1.26.4"
+#   见 CosyVoice README vLLM 小节；建议单独 conda 环境。
+# =============================================================================
+
+--extra-index-url https://download.pytorch.org/whl/cu121
+--extra-index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
+
+# ----- InferenceRouter2 -----
+fastapi>=0.115.6,<0.116
+uvicorn[standard]>=0.32
+python-dotenv>=1.0
+pydantic==2.7.0
+httpx>=0.27
+llama-cpp-python>=0.2.0
+opencv-python-headless>=4.8.0,<5
+
+# ----- PyTorch CUDA 12.1 -----
+torch==2.3.1
+torchaudio==2.3.1
+
+# ----- CosyVoice（与 FunAudioLLM 仓库 requirements 一致；GPU 组件带平台标记）-----
+conformer==0.3.2
+deepspeed==0.15.1; sys_platform == 'linux'
+diffusers==0.29.0
+fastapi-cli==0.0.4
+gdown==5.1.0
+gradio==5.4.0
+grpcio==1.62.3
+grpcio-tools==1.62.3
+hydra-core==1.3.2
+HyperPyYAML==1.2.3
+inflect==7.3.1
+librosa==0.10.2
+lightning==2.2.4
+matplotlib==3.7.5
+modelscope==1.20.0
+networkx==3.1
+numpy==1.26.4
+omegaconf==2.3.0
+onnx==1.16.0
+onnxruntime-gpu==1.18.0; sys_platform == 'linux'
+onnxruntime==1.18.0; sys_platform == 'darwin' or sys_platform == 'win32'
+openai-whisper==20231117
+protobuf==4.25
+pyarrow==18.1.0
+pyworld==0.3.4
+rich==13.7.1
+soundfile==0.12.1
+tensorboard==2.14.0
+tensorrt-cu12==10.13.3.9; sys_platform == 'linux'
+tensorrt-cu12-bindings==10.13.3.9; sys_platform == 'linux'
+tensorrt-cu12-libs==10.13.3.9; sys_platform == 'linux'
+transformers==4.57.6
+accelerate==1.12.0
+x-transformers==2.11.24
+wetext==0.0.4
+wget==3.2

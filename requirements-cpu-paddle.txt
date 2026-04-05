@@ -1,0 +1,12 @@
+# PaddlePaddle CPU 轮 — 仅飞桨源 + 本包，避免与主 requirements 混用时的 uv「首索引」问题
+# （pydantic、paddleocr 等均不在飞桨源或不应从飞桨源解析；paddleocr 在 requirements-cpu.txt）。
+#
+# 推荐顺序（须先装本文件，再装 requirements-cpu.txt，以便 paddleocr 依赖的 paddle 已由镜像满足）：
+#   uv pip install -r requirements-cpu-paddle.txt
+#   uv pip install -r requirements-cpu.txt
+#
+# 文档: https://www.paddlepaddle.org.cn/
+
+--extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
+
+paddlepaddle==3.2.0

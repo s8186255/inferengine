@@ -1,0 +1,199 @@
+### InferenceRouter2 - OpenAI-compatible API examples
+### Base URL
+@baseUrl = http://192.168.3.163:8089
+# chat/completions 必须用 Capabilities 含 chat 的 Models.Items.Id（见 appsettings.json）
+@textModel = qwen2.5-7b-instruct
+# embeddings 用 Capabilities 含 embed 的 Id（如 MiniLM）；勿与 textModel 混用
+@embeddingModel = all-MiniLM-L6-v2
+# OCR multipart：本地图片路径（REST Client / httpYac：与 Skill.http 相同，用 < 引用文件）
+@ocrImagePath = C:/Users/saq/Downloads/ocr.jpg
+
+### (1) Health
+GET {{baseUrl}}/health
+
+### (2) List models
+# Note: if BACKEND=sglang, this may proxy upstream /v1/models
+GET {{baseUrl}}/v1/models
+
+### (2b) Embeddings (OpenAI-compatible)
+# Model id must be in list_embedding_models(): use LAMACPP_EMBEDDING_MODEL_PATHS / VLLM_EMBEDDING_MODEL_PATHS when set, else same as chat models.
+# BACKEND=sglang: SGLANG_EMBEDDING_BASE_URL or SGLANG_BASE_URL + /v1/embeddings
+# BACKEND=vllm: VLLM_EMBEDDING_MODEL_PATHS (task=embed), or VLLM_MODEL_PATHS
+# BACKEND=llamacpp: LAMACPP_EMBEDDING_MODEL_PATHS or LAMACPP_MODEL_PATHS; EMBEDDING_MAX_CONCURRENCY for parallel inputs
+POST {{baseUrl}}/v1/embeddings
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "model": "{{embeddingModel}}",
+  "input": ["hello world", "second line"]
+}
+
+### (3) Chat Completions (non-stream)
+# Replace `model` with one id from GET /v1/models
+POST {{baseUrl}}/v1/chat/completions
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "model": "{{textModel}}",
+  "messages": [
+    { "role": "system", "content": "You are a helpful assistant." },
+    { "role": "user", "content": "求介绍python语言" }
+  ],
+  "stream": false,
+  "temperature": 0.7,
+  "max_tokens": 128
+}
+
+### (4) Chat Completions (stream / SSE)
+POST {{baseUrl}}/v1/chat/completions
+Content-Type: application/json
+Accept: text/event-stream
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "model": "{{textModel}}",
+  "messages": [
+    { "role": "user", "content": "Write a short poem about spring." }
+  ],
+  "stream": true,
+  "temperature": 0.7,
+  "max_tokens": 128
+}
+
+
+### (7) Audio Transcriptions (JSON by URL)
+# Provide JSON body with `url` (or `audio_url`) and optional `language`.
+# If ASR_BACKEND=proxy, it forwards to upstream and passes Authorization header if present.
+POST {{baseUrl}}/v1/audio/transcriptions
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "url": "https://cdn.openai.com/API/examples/data/upfirstpodcastchunkthree.wav",
+  "language": "en"
+}
+
+### (8) Audio Transcriptions (multipart upload)
+# Uncomment and adjust the local file path if your HTTP client supports multipart file upload.
+# POST {{baseUrl}}/v1/audio/transcriptions
+# Authorization: Bearer YOUR_API_KEY
+# 
+# Content-Type: multipart/form-data; boundary=----boundary
+# 
+# ------boundary
+# Content-Disposition: form-data; name="language"
+# 
+# zh
+# ------boundary
+# Content-Disposition: form-data; name="file"; filename="audio.wav"
+# Content-Type: application/octet-stream
+#
+# < ./path/to/audio.wav
+# ------boundary--
+
+### (8b) CosyVoice: register cloned voice (multipart)
+# Models.Items: enable Provider=CosyVoice, Kind=tts; LocalPath = 本机 CosyVoice-300M-SFT 目录。
+# prompt_text 必须与参考音频里的口语文本一致（尽量准确）。
+# 响应 JSON 含 voice_id，供 (8c) 使用。
+@ttsRefWav = ./ref_speaker.wav
+@ttsCloneBoundary = ----WebKitFormBoundaryTtsClone
+
+POST {{baseUrl}}/v1/audio/tts/clone
+# Authorization: Bearer YOUR_API_KEY
+Content-Type: multipart/form-data; boundary={{ttsCloneBoundary}}
+
+--{{ttsCloneBoundary}}
+Content-Disposition: form-data; name="prompt_text"
+
+你好，这是一段用于音色克隆的参考语音。
+--{{ttsCloneBoundary}}
+Content-Disposition: form-data; name="file"; filename="ref.wav"
+Content-Type: application/octet-stream
+
+< {{ttsRefWav}}
+--{{ttsCloneBoundary}}--
+
+### (8a) CosyVoice: list SFT speakers (for `speaker` field)
+GET {{baseUrl}}/v1/audio/tts/list_spks
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+
+
+### (8b) CosyVoice: SFT — 落盘 + JSON 链接（默认 **MP3**，需本机 **ffmpeg**；要 WAV 加 ``"format": "wav"``）
+# 码率：环境变量 TTS_MP3_BITRATE（默认 128）。无 ffmpeg 时请加 ``"format": "wav"`` 或安装 ffmpeg。
+POST {{baseUrl}}/v1/audio/tts
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "text": "耶和华的话临到亚米太的儿子约拿，说：“你起来往尼尼微大城去，向其中的居民呼喊，因为他们的恶达到我面前。”约拿却起来逃往他施去躲避耶和华。下到约帕，遇见一只船要往他施去，他就给了船价，上了船，要与船上的人同往他施去躲避耶和华。",
+  "speaker": "中文男"
+}
+
+### (8b2) CosyVoice: SFT — 同上但强制 WAV 文件（无需 ffmpeg）
+POST {{baseUrl}}/v1/audio/tts
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "text": "短句试听。",
+  "speaker": "中文女",
+  "format": "wav"
+}
+
+### (8d) CosyVoice: synthesize — 克隆音色（voice_id 来自上面 (8b) 响应）
+# 有 voice_id 时走零样本克隆；要 WAV 字节请加 "return": "audio"。
+@voiceId = paste-uuid-from-8b-json
+# @no-response-view
+POST {{baseUrl}}/v1/audio/tts
+Content-Type: application/json
+Accept: audio/wav
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "text": "你好，这是合成试听。",
+  "voice_id": "{{voiceId}}",
+  "return": "audio"
+}
+
+### (9) Vision OCR (JSON by URL)
+# Provide JSON body with `url` (or `image_url`).
+# Optional `model`: Id of enabled Models.Items with Provider=Local, Kind=ocr (required if more than one such entry).
+POST {{baseUrl}}/v1/vision/ocr
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "url": "https://pic1.zhimg.com/v2-25edf4abd40941ef68b6c6214ae12a38_r.jpg",
+  "model": "local-paddle-ocr"
+}
+
+### (10) Vision OCR (multipart upload)
+# 与「JSON+链接」的区别：链接由服务端下载，字节一定完整；上传依赖客户端是否把文件二进制写进 multipart。
+# HttpYac：@ocrImagePath 建议用与 api.http 同目录的相对路径 ./ocr_test.jpg；绝对路径在部分环境仍可能注入失败。
+# 字段名必须是 file（或 File / image）。
+#
+# 命令行验证（最稳妥，避免 IDE 拼接 multipart 的问题）：
+#   curl -sS -X POST "{{baseUrl}}/v1/vision/ocr" -H "Authorization: Bearer YOUR_KEY" -F "file=@C:/path/to/ocr_test.jpg"
+@multipartBoundary = ----WebKitFormBoundary7MA4YWxkTrZu0gW
+
+POST {{baseUrl}}/v1/vision/ocr
+Authorization: Bearer YOUR_API_KEY
+Content-Type: multipart/form-data; boundary={{multipartBoundary}}
+
+--{{multipartBoundary}}
+Content-Disposition: form-data; name="file"; filename="ocr.jpg"
+Content-Type: application/octet-stream
+
+< {{ocrImagePath}}
+--{{multipartBoundary}}--
+

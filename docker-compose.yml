@@ -1,0 +1,22 @@
+# InferenceRouter2 — bind-mount models from host; primary config: appsettings.json (optional APPSETTINGS / APPSETTINGS_ENVIRONMENT).
+#
+# Before first run:
+#   1) Edit appsettings.json (container paths, e.g. LlamaCpp.ModelPaths: ["/models"]).
+#   2) Set LAMACPP_HOST_MODELS or use default ./models → /models.
+#   3) Optional .env: API_KEY, APPSETTINGS=/app/override.json (mount file + match path), APPSETTINGS_ENVIRONMENT=Production.
+#
+services:
+  inferencerouter2:
+    build: .
+    image: inferencerouter2:local
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8089}:${PORT:-8089}"
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+    volumes:
+      - "${LAMACPP_HOST_MODELS:-./models}:/models:ro"
+      # Optional: merge overlay (set APPSETTINGS in .env to match mount path)
+      # - ./appsettings.Docker.json:/app/appsettings.Docker.json:ro

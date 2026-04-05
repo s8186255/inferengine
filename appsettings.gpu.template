@@ -1,0 +1,42 @@
+{
+  "_comment": "Copy to appsettings.json for GPU. Use Inference.Backend vllm (in-process) or sglang (proxy). RemoteModels adds extra ids that route to other OpenAI-compatible hosts (same /v1 API surface).",
+  "Server": {
+    "Port": 8089,
+    "ApiKey": "",
+    "RequestTimeoutSeconds": 300,
+    "LogRequests": false
+  },
+  "Inference": {
+    "Backend": "vllm",
+    "MaxNewTokens": 2048,
+    "ModelName": "",
+    "EmbeddingMaxConcurrency": 8
+  },
+  "LlamaCpp": {
+    "ModelPaths": [],
+    "NCtx": 2048,
+    "NThreads": 4,
+    "NumProcesses": 1,
+    "EnableEmbedding": true,
+    "EmbeddingModelPaths": []
+  },
+  "Vllm": {
+    "ModelPaths": ["/path/to/hf/model1", "/path/to/hf/model2"],
+    "EmbeddingModelPaths": [],
+    "GpuMemoryUtilization": 0.9
+  },
+  "Sglang": {
+    "BaseUrl": "",
+    "ApiKey": "",
+    "EmbeddingBaseUrl": ""
+  },
+  "RemoteModels": [
+    {
+      "Id": "cheap-cloud-fallback",
+      "BaseUrl": "https://api.openai.com/v1",
+      "UpstreamModel": "gpt-4o-mini",
+      "Capabilities": ["chat"],
+      "ApiKeyEnv": "OPENAI_API_KEY"
+    }
+  ]
+}
