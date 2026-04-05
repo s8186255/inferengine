@@ -1,115 +1,137 @@
 # InferenceRouter2
 
-OpenAI-compatible HTTP API: **GPU** (vLLM in-process or SGLang proxy) and **CPU** (llama-cpp-python, optional multi-process). No ktransformers/transformers. Standalone ASR (Qwen) and OCR (PaddleOCR) unchanged.
+OpenAI-style HTTP API for **chat**, **completions**, **embeddings**, **speech (ASR/TTS)**, and **OCR**. Backends mix **llama-cpp-python** (CPU GGUF), **vLLM** (GPU in-process), **SGLang** (HTTP proxy), and catalog entries for **remote** OpenAI-compatible servers. Configuration is **ASP.NET-style JSON** plus optional `.env`, validated with **Pydantic**.
 
-## What you get
+## Endpoints
 
-- `GET /health`
-- `GET /v1/models`
-- `POST /v1/embeddings` — OpenAI-compatible embeddings (llama-cpp / vLLM in-process, or SGLang proxy)
-- `POST /v1/chat/completions` (stream + non-stream)
-- `POST /v1/completions` (prompt → text; stream + non-stream)
-- `POST /v1/audio/transcriptions` — ASR (Qwen ASR: transformers / vLLM / proxy)
-- `POST /v1/vision/ocr` — OCR (PaddleOCR, direct)
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/health` | Liveness |
+| GET | `/v1/models` | Lists chat/embed/TTS/ASR/OCR entries from `Models.Items` (and legacy remotes) |
+| POST | `/v1/chat/completions` | Chat (stream or JSON) |
+| POST | `/v1/completions` | Text completion (stream or JSON) |
+| POST | `/v1/embeddings` | Embeddings (llama.cpp / vLLM / SGLang proxy) |
+| POST | `/v1/audio/transcriptions` | ASR (local Qwen3-ASR via **transformers** / vLLM / HTTP proxy) |
+| GET | `/v1/audio/tts/list_spks` | CosyVoice SFT speaker ids for `speaker` |
+| POST | `/v1/audio/tts` | CosyVoice TTS: JSON (default returns **URL** to a file under `static/tmp`) or inline audio |
+| POST | `/v1/audio/tts/clone` | Register zero-shot voice; returns `voice_id` for TTS |
+| POST | `/v1/vision/ocr` | PaddleOCR (JSON with `url` / `image_url` or multipart `file`) |
+| GET | `/static/...` | Serves `static/` (e.g. generated TTS files under `static/tmp/`) |
 
-## LLM backends
+**Auth:** When `Server.ApiKey` is set (or `API_KEY` / `INFERENCE_ROUTER2_API_KEY`), send `Authorization: Bearer <key>` on API routes. Static files under `/static` are not gated by that middleware.
 
-- **auto**: CUDA + `SGLANG_BASE_URL` → **SGLang proxy**; CUDA + vLLM → **vLLM in-process**; else **llama-cpp-python** (CPU, optional multi-process).
-- **vllm**: in-process vLLM (GPU). Needs `VLLM_MODEL_PATH`, `pip install vllm`.
-- **sglang**: proxy to an external SGLang server. Needs `SGLANG_BASE_URL`.
-- **llamacpp**: CPU, llama-cpp-python (GGUF). Needs `LAMACPP_MODEL_PATH`. Optional `LAMACPP_NUM_PROCESSES` for multi-process.
+## LLM routing (`Inference.Backend`)
 
-No ktransformers or transformers.
+- **auto** — CUDA + `SGLANG_BASE_URL` → SGLang proxy; else CUDA + vLLM available → in-process vLLM; else **llama-cpp-python** (optional multi-process).
+- **vllm** — In-process vLLM (GPU); checkpoints from `Models.Items` (`Provider=Vllm`) or legacy `Vllm` paths.
+- **sglang** — HTTP proxy; `Sglang.BaseUrl` (and optional `EmbeddingBaseUrl`).
+- **llamacpp** — CPU GGUF; paths from `Models.Items` (`Provider=LlamaCpp`) or legacy `LlamaCpp` section.
 
-## Install
+Chat/completion **model** ids resolve against the merged catalog (local + `Provider=Http` remotes). Use **ktransformers** is not part of this stack.
+
+## ASR (Qwen3-ASR)
+
+Prefer **`Models.Items`** with `Kind=asr`:
+
+- **`Provider=Transformers`** + `LocalPath` → local Qwen checkpoint (Hugging Face layout; uses **`qwen-asr`** and PyTorch).
+- **`Provider=Http`** + `BaseUrl` → proxy OpenAI-style transcription upstream.
+
+Legacy env vars (e.g. `QWEN_ASR_MODEL_DIR`, `ASR_BASE_URL`) still work when merged from appsettings / environment.
+
+## TTS (CosyVoice)
+
+1. **Models:** enable `Provider=CosyVoice`, `Kind=tts`, `LocalPath` = model directory (e.g. CosyVoice-300M-SFT root with `cosyvoice.yaml`). `UpstreamModel` = default SFT **speaker** id.
+2. **Code import:** clone [FunAudioLLM/CosyVoice](https://github.com/FunAudioLLM/CosyVoice) with submodules (`third_party/Matcha-TTS`). The upstream repo has **no** `pip install -e .`; set **`COSYVOICE_REPO`** to the clone root so `import cosyvoice` works. Optional: `pip install -r requirements.txt` inside the clone for extra deps (many overlap with this project’s requirements).
+3. **`POST /v1/audio/tts`:**
+   - JSON default **`return`** mode → writes a file under **`static/tmp/`** and returns **`url`**, **`path`**, **`sample_rate`**, **`format`**.
+   - **`"return": "audio"`** → response body is audio (`audio/wav` or `audio/mpeg`).
+   - **SFT:** set **`speaker`** from `GET /v1/audio/tts/list_spks`; omit **`voice_id`**.
+   - **Clone:** set **`voice_id`** from `POST /v1/audio/tts/clone`.
+   - **Format:** **`format`** or **`audio_format`**: `wav` | `mp3`. Defaults: **URL mode → `mp3`** (smaller; requires **ffmpeg** with **libmp3lame** on `PATH`); **inline → `wav`**. Override with `"format": "wav"` if ffmpeg is unavailable.
+   - **Bitrate (MP3):** `TTS_MP3_BITRATE` or `COSYVOICE_TTS_MP3_BITRATE` (default `128`, clamped 64–320).
+
+## OCR (PaddleOCR)
+
+Uses **OpenCV** (`opencv-python-headless`) and **PaddleOCR** / **PaddlePaddle**. Install **Paddle CPU wheels** from the mirror in a **separate** requirements step (see below) so **uv** does not lock `pydantic` / `paddleocr` to the wrong index.
+
+If multiple enabled `Provider=Local`, `Kind=ocr` entries exist, pass **`model`** (catalog `Id`) on `/v1/vision/ocr`.
+
+## Requirements files
+
+| File | Role |
+|------|------|
+| `requirements-cpu.txt` | Router + PyTorch **CPU** + Qwen ASR + CosyVoice stack + `paddleocr` (PyPI) + OpenCV. **Not** Python 3.13 (torch 2.3.1 pins). |
+| `requirements-cpu-paddle.txt` | **paddlepaddle** only (FlyPaddle CPU index). Install **before** or **after** CPU file per comments inside; recommended: **paddle first**, then `requirements-cpu.txt`. |
+| `requirements-gpu.txt` | Router + CUDA **cu121** PyTorch + CosyVoice-oriented GPU deps (platform markers for some packages). |
+
+There is **no** root `requirements.txt` in-repo; **`Dockerfile`** currently references `requirements.txt` — point it at `requirements-cpu.txt` (or generate a pin file) before building if you need a fixed Docker build.
+
+## Install (CPU example, **Python 3.12**)
 
 ```bash
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+cd InferenceRouter2
+uv venv --python 3.12 .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+
+uv pip install -r requirements-cpu-paddle.txt
+uv pip install -r requirements-cpu.txt
+
+# Optional: ffmpeg for default MP3 TTS URLs (apt install ffmpeg, winget install ffmpeg, …)
+export COSYVOICE_REPO=/path/to/CosyVoice   # after git submodule update --init --recursive
 ```
 
-Optional:
+If **uv** resolves **torch** only from the PyTorch index and fails, try once:  
+`uv pip install -r requirements-cpu.txt --index-strategy unsafe-best-match` (only if you trust every index you pass).
 
-```bash
-# GPU in-process
-pip install vllm
+## Configure (`appsettings.json` + `.env`)
 
-# Qwen ASR (local)
-pip install qwen-asr torch
-
-# PaddleOCR
-pip install paddleocr paddlepaddle
-```
-
-## Configure (appsettings.json + optional .env)
-
-ASP.NET–style layering (validated with **Pydantic**):
+Layers (each merged over the previous):
 
 1. `appsettings.json` next to `config.py`
-2. `appsettings.{Environment}.json` if **`APPSETTINGS_ENVIRONMENT`** or **`ASPNETCORE_ENVIRONMENT`** is set (deep merge on top)
-3. Optional **`APPSETTINGS=/abs/path/to/extra.json`** (or legacy **`ROUTER_CONFIG`**) merged last
+2. `appsettings.{Environment}.json` if `APPSETTINGS_ENVIRONMENT` or `ASPNETCORE_ENVIRONMENT` is set
+3. Optional `APPSETTINGS` (or `ROUTER_CONFIG`) path for a final overlay  
+   Optional `.env` is loaded early (`API_KEY`, `INFERENCE_ROUTER2_API_KEY`, `HOST`, `LOG_LEVEL`, etc.).
 
-Copy a starter file: **`appsettings.cpu.template`** or **`appsettings.gpu.template`** → `appsettings.json`, then edit.
+Copy **`appsettings.cpu.template`** or **`appsettings.gpu.template`** to `appsettings.json` and edit.
 
-**Sections (PascalCase in JSON → validated models):**
+**Main sections (PascalCase in JSON):**
 
 | Section | Role |
 |--------|------|
 | `Server` | `Port`, `ApiKey`, `RequestTimeoutSeconds`, `LogRequests` |
-| `Inference` | `Backend` (`auto` / `vllm` / `sglang` / `llamacpp`), `MaxNewTokens`, `ModelName`, `EmbeddingMaxConcurrency` |
-| `LlamaCpp` | Local GGUF: `ModelPaths`, `NCtx`, `NThreads`, `NumProcesses`, `EnableEmbedding`, `EmbeddingModelPaths` |
-| `Vllm` | Local HF: `ModelPaths`, `EmbeddingModelPaths`, `GpuMemoryUtilization` |
-| `Sglang` | Proxy: `BaseUrl`, `ApiKey`, `EmbeddingBaseUrl` |
-| `RemoteModels` | Legacy HTTP list (or `{ \"Items\": [...] }`); merged when **`Models`** is empty |
-| `Models` | **`Items`**: `Id`, `Enabled`, `Provider`, `Kind` (`text` / `multimodal` / `tts` / `asr` / `ocr`), paths & HTTP fields |
-| ASR / OCR | Not in JSON: use **`ASR_*` / `PADDLEOCR_*` env vars** (same names as legacy env-only mode); defaults apply if unset |
-
-**`RemoteModels`** array entries:
-
-- `Id` — exposed in `GET /v1/models` and client `model`
-- `BaseUrl` — upstream base (`https://api.openai.com/v1` or `http://host:30000`, etc.)
-- `UpstreamModel` — optional body `model` sent upstream (default: same as `Id`)
-- `Capabilities` — `chat` and/or `embed` (default `["chat"]`)
-- `ApiKey` or `ApiKeyEnv` — inline secret or env var **name**
-
-**Optional `.env`:** loaded first — `API_KEY` / `INFERENCE_ROUTER2_API_KEY` (overrides `Server.ApiKey`), `APPSETTINGS_ENVIRONMENT`, `APPSETTINGS`, `HOST`, `LOG_LEVEL`. If **no `appsettings.json`** and **no `APPSETTINGS` file**, configuration falls back to **legacy env-only** (`PORT`, `BACKEND`, `LAMACPP_*`, `VLLM_*`, `SGLANG_*`, …).
+| `Inference` | `Backend`, `MaxNewTokens`, `ModelName`, `EmbeddingMaxConcurrency` |
+| `LlamaCpp` | GGUF defaults: `ModelPaths`, `NCtx`, `EmbeddingNCtx`, `NThreads`, `NumProcesses`, `EnableEmbedding`, `EmbeddingModelPaths` |
+| `Vllm` | Global vLLM SDK options; per-model weights live in `Models.Items` |
+| `Sglang` | `BaseUrl`, `ApiKey`, `EmbeddingBaseUrl` |
+| `RemoteModels` | Legacy list or `{ "Items": [...] }`; prefer `Models.Items` with `Provider=Http` |
+| `Models` | **`Items`**: `Id`, `Enabled`, `Provider`, `Kind` (`text` \| `multimodal` \| `tts` \| `asr` \| `ocr`), `LocalPath`, HTTP fields, optional `Vllm` overrides |
+| `Asr` | Optional legacy overrides (`QwenModelDir`, `BaseUrl`, …) |
+| `Ocr` | `PaddleLang`, `PaddleModelDir` |
 
 ## Run
 
 ```bash
-python serve.py --reload
+python serve.py
+# optional:  python serve.py --reload --host 0.0.0.0
 ```
 
-## Docker
+Default bind host comes from `HOST` (see `serve.py`); port from **`Server.Port`** in settings.
 
-镜像内监听地址为 `0.0.0.0`，端口来自 **`appsettings.json` → `Server.Port`**。若 `docker-compose.yml` 使用 `${PORT:-8089}`，请与 `Server.Port` 对齐，或在 `.env` 中设置 `PORT`。
+## Docker / Compose
 
-1. 编辑 **`appsettings.json`**（随镜像复制进容器）：`LlamaCpp.ModelPaths` 等使用**容器内路径**（例如 `["/models"]`）。不要把 Windows 宿主机路径写进给 Linux 容器用的 JSON。
-2. 指定宿主机模型目录（任选其一）：
-   - 在 shell 中：`export LAMACPP_HOST_MODELS=/path/on/host/with/ggufs`
-   - 或在项目根与 `docker-compose.yml` 并列放置 `models/`，使用默认 `./models`。
-3. 构建并启动：
+Image and compose files expect the app on **`0.0.0.0`** and port aligned with **`Server.Port`** (and compose port mapping).
+
+1. Point model paths in `appsettings.json` at **container paths** (e.g. `/models`), not Windows host paths for Linux containers.
+2. Mount model volumes and set `API_KEY` via `.env` if needed.
+3. For **TTS MP3** inside the container, install **ffmpeg** in the image (the default `python:3.12-slim` Dockerfile snippet does not include it) or use `"format": "wav"` only.
 
 ```bash
 docker compose up --build -d
+docker compose logs -f
 ```
-
-查看日志：`docker compose logs -f`
-
-仅使用 Docker 构建/运行（不用 compose）时：
-
-```bash
-docker build -t inferencerouter2:local .
-docker run --rm -p 8089:8089 --env-file .env -v /path/on/host/models:/models:ro inferencerouter2:local
-```
-
-（请保证 `LlamaCpp.ModelPaths` 含 `/models` 且 `Server.Port` 与 `-p` 一致；可用 `.env` 设置 `API_KEY`。）
 
 ## Notes
 
-- **Remote models** (`RemoteModels`) appear in `GET /v1/models` beside local backends; chat/completions and embeddings honor `Capabilities` and proxy to the upstream OpenAI-compatible API.
-- **CPU**: llama-cpp-python only; no ktransformers. Use GGUF and optionally `LAMACPP_NUM_PROCESSES` for multi-process.
-- **Embeddings**: `POST /v1/embeddings` uses **embedding-specific env paths** when set (`LAMACPP_EMBEDDING_MODEL_PATHS`, `VLLM_EMBEDDING_MODEL_PATHS`), else falls back to chat model paths. **SGLang** → `SGLANG_EMBEDDING_BASE_URL` or `SGLANG_BASE_URL` + `/v1/embeddings`; **vLLM** → `LLM(..., task="embed")`; **llamacpp** → `create_embedding` with concurrent `to_thread` (see `EMBEDDING_MAX_CONCURRENCY`).
-- **GPU**: vLLM in-process or SGLang proxy; transformers support removed.
-- Qwen ASR and PaddleOCR are unchanged (independent of LLM backend).
+- **Embeddings:** Uses embedding-specific paths when configured; SGLang can use a dedicated `EmbeddingBaseUrl`.
+- **Static TTS files** land in `static/tmp/` (ignored by `.gitignore`); prune periodically if disk matters.
+- **httpYac / VS Code:** For binary WAV responses, use `# @no-response-view` or prefer JSON **`return`** mode and open the returned **`url`** in a browser/player.
