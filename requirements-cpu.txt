@@ -36,8 +36,9 @@ python-dotenv>=1.0
 pydantic==2.7.0
 httpx>=0.27
 llama-cpp-python>=0.2.0
-# ocr_service.py：imdecode 读图（无 GUI，用 headless 即可）
+# ocr_service.py：imdecode 读图（无 GUI，用 headless 即可）；PDF 首页光栅化见 pymupdf
 opencv-python-headless>=4.8.0,<5
+pymupdf>=1.24.0,<2
 # PaddleOCR 仅在 PyPI；勿与飞桨 extra-index 同文件，否则 uv 会报「无 paddleocr 版本」
 paddleocr>=2.7.0,<4
 

@@ -15,7 +15,7 @@ OpenAI-style HTTP API for **chat**, **completions**, **embeddings**, **speech (A
 | GET | `/v1/audio/tts/list_spks` | CosyVoice SFT speaker ids for `speaker` |
 | POST | `/v1/audio/tts` | CosyVoice TTS: JSON (default returns **URL** to a file under `static/tmp`) or inline audio |
 | POST | `/v1/audio/tts/clone` | Register zero-shot voice; returns `voice_id` for TTS |
-| POST | `/v1/vision/ocr` | PaddleOCR (JSON with `url` / `image_url` or multipart `file`) |
+| POST | `/v1/vision/ocr` | PaddleOCR (image via JSON `url` / multipart `file`; **PDF** = all pages up to `OCR_PDF_MAX_PAGES`, default 100, needs `pymupdf`) |
 | GET | `/static/...` | Serves `static/` (e.g. generated TTS files under `static/tmp/`) |
 
 **Auth:** When `Server.ApiKey` is set (or `API_KEY` / `INFERENCE_ROUTER2_API_KEY`), send `Authorization: Bearer <key>` on API routes. Static files under `/static` are not gated by that middleware.

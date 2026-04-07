@@ -1,0 +1,49 @@
+{
+  "_comment": "Copy to appsettings.json. Prefer Models.Items: Id (API 名), Enabled, Provider LlamaCpp|Http, LocalPath/BaseUrl, UpstreamModel, Capabilities. 若 Models.Items 非空则以此为准；否则本文件 LlamaCpp.ModelPaths + RemoteModels 仍可用。",
+  "Server": {
+    "Port": 8089,
+    "ApiKey": "",
+    "RequestTimeoutSeconds": 300,
+    "LogRequests": false
+  },
+  "Inference": {
+    "Backend": "llamacpp",
+    "MaxNewTokens": 2048,
+    "ModelName": "",
+    "EmbeddingMaxConcurrency": 8
+  },
+  "LlamaCpp": {
+    "ModelPaths": ["/path/or/dir/with.gguf", "/more/models"],
+    "NCtx": 2048,
+    "NThreads": 4,
+    "NumProcesses": 1,
+    "EnableEmbedding": true,
+    "EmbeddingModelPaths": []
+  },
+  "Vllm": {
+    "ModelPaths": [],
+    "EmbeddingModelPaths": [],
+    "GpuMemoryUtilization": 0.9
+  },
+  "Sglang": {
+    "BaseUrl": "",
+    "ApiKey": "",
+    "EmbeddingBaseUrl": ""
+  },
+  "RemoteModels": [
+    {
+      "Id": "openai-gpt4o",
+      "BaseUrl": "https://api.openai.com/v1",
+      "UpstreamModel": "gpt-4o",
+      "Capabilities": ["chat"],
+      "ApiKeyEnv": "OPENAI_API_KEY"
+    },
+    {
+      "Id": "internal-embed",
+      "BaseUrl": "http://10.0.0.10:8000",
+      "UpstreamModel": "bge-m3",
+      "Capabilities": ["embed"],
+      "ApiKey": ""
+    }
+  ]
+}

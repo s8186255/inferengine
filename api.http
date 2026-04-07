@@ -3,11 +3,13 @@
 @baseUrl = http://192.168.3.163:8089
 # chat/completions 必须用 Capabilities 含 chat 的 Models.Items.Id（见 appsettings.json）
 @textModel = qwen2.5-7b-instruct
+@textOllamaModel = ollama-local
 # embeddings 用 Capabilities 含 embed 的 Id（如 MiniLM）；勿与 textModel 混用
 @embeddingModel = all-MiniLM-L6-v2
 # OCR multipart：本地图片路径（REST Client / httpYac：与 Skill.http 相同，用 < 引用文件）
 @ocrImagePath = C:/Users/saq/Downloads/ocr.jpg
-
+@pdfPath = C:/Users/saq/Downloads/GEC005714.pdf
+@multipartBoundary = ----WebKitFormBoundary7MA4YWxkTrZu0gW
 ### (1) Health
 GET {{baseUrl}}/health
 
@@ -38,7 +40,7 @@ Accept: application/json
 # Authorization: Bearer YOUR_API_KEY
 
 {
-  "model": "{{textModel}}",
+  "model": "{{textOllamaModel}}",
   "messages": [
     { "role": "system", "content": "You are a helpful assistant." },
     { "role": "user", "content": "求介绍python语言" }
@@ -177,6 +179,19 @@ Accept: application/json
   "model": "local-paddle-ocr"
 }
 
+### (9b) Vision OCR + 表格结构（JSON，``table``: true）
+# PaddleOCR 2.x: ``PPStructure`` + env ``OCR_STRUCTURE_VERSION``（默认 PP-StructureV2）；3.x: ``PPStructureV3``。
+# 响应除 ``text`` 外含 ``tables``（html 等）与 ``structure``。
+POST {{baseUrl}}/v1/vision/ocr
+Content-Type: application/json
+Accept: application/json
+# Authorization: Bearer YOUR_API_KEY
+
+{
+  "url": "https://paddle-model-ecology.bj.bcebos.com/paddlex/imgs/demo_image/demo_paper.png",
+  "table": true
+}
+
 ### (10) Vision OCR (multipart upload)
 # 与「JSON+链接」的区别：链接由服务端下载，字节一定完整；上传依赖客户端是否把文件二进制写进 multipart。
 # HttpYac：@ocrImagePath 建议用与 api.http 同目录的相对路径 ./ocr_test.jpg；绝对路径在部分环境仍可能注入失败。
@@ -197,3 +212,20 @@ Content-Type: application/octet-stream
 < {{ocrImagePath}}
 --{{multipartBoundary}}--
 
+### (10b) Vision OCR — PDF（multipart，多页逐页 OCR）
+# 服务端需已安装 pymupdf（requirements-cpu.txt 已列）。正文按页分段 ``--- Page N ---``；超大 PDF 用环境变量 OCR_PDF_MAX_PAGES（默认 100）限制页数。
+# multipart 的 file 须为真实 PDF 二进制（光栅化后走 PaddleOCR）。
+#
+# 命令行：
+#   curl -sS -X POST "{{baseUrl}}/v1/vision/ocr" -H "Authorization: Bearer YOUR_KEY" -F "file=@C:/path/to/Co.pdf"
+
+POST {{baseUrl}}/v1/vision/ocr
+Authorization: Bearer YOUR_API_KEY
+Content-Type: multipart/form-data; boundary={{multipartBoundary}}
+
+--{{multipartBoundary}}
+Content-Disposition: form-data; name="file"; filename="GEC005714.pdf"
+Content-Type: application/pdf
+
+< {{pdfPath}}
+--{{multipartBoundary}}--
